@@ -110,6 +110,7 @@ def main(argv=None):
         sum(p.numel() for p in model.decoder.parameters()) / 1e6,
     )
 
+    stage = 2 if cfg.training.fine_tune else 1
     trainer = Trainer(
         cfg,
         model,
@@ -120,12 +121,12 @@ def main(argv=None):
         references_by_id=references_by_id,
         checkpoints_dir=cfg.paths.checkpoints_dir,
         logger=logger,
+        stage=stage,
     )
 
     if args.resume:
         trainer.resume(args.resume)
 
-    stage = 2 if cfg.training.fine_tune else 1
     logger.info("training stage-%s for %s epochs...", stage, cfg.training.epochs)
     best = trainer.train(cfg.training.epochs)
     logger.info("done. best val BLEU-1=%.4f%s", best, " (early stopped)" if trainer.early_stopped else "")

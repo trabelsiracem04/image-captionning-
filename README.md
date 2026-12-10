@@ -71,6 +71,7 @@ image_captionning/
 │   │   ├── checkpoints.py       save/load/resume
 │   │   └── logging.py           file + console logging
 │   ├── inference/
+│   │   ├── loader.py            shared vocab/model/transform loading
 │   │   ├── greedy.py            greedy search decoding
 │   │   └── beam_search.py       beam search decoding
 │   ├── evaluation/
@@ -82,10 +83,14 @@ image_captionning/
 ├── tests/                       97 unit tests
 ├── scripts/
 │   ├── smoke_stage1.py          GPU smoke gate
-│   └── make_kaggle_bundle.py    Kaggle data + code bundles
+│   ├── make_kaggle_bundle.py    Kaggle data + code bundles
+│   └── run_web.ps1              start backend + frontend together
 ├── kaggle/
 │   ├── stage1_training.py       notebook runner
 │   └── README.md                Kaggle deployment guide
+├── web/
+│   ├── backend/                 FastAPI service (api → services → runtime)
+│   └── frontend/                React + TypeScript + Tailwind UI
 └── train.py                     main CLI entry point
 ```
 
@@ -158,6 +163,67 @@ python train.py --config configs/config.yaml --epochs 10 --tag stage1
 
 # 4. Checkpoints saved to checkpoints/
 ```
+
+## Web UI (local)
+
+A local web interface to caption an image and inspect the decoder's attention.
+
+**Prerequisites**
+
+- `checkpoints/best_Stage2.pt` present (or set `IMG_CAP_CHECKPOINT`)
+- Backend dependencies: `pip install -r web/backend/requirements.txt`
+- Frontend dependencies: `cd web/frontend && npm install`
+
+**Backend** (from the repo root):
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn web.backend.app.main:app `
+  --host 127.0.0.1 --port 8000 `
+  --reload --reload-dir web/backend/app --reload-dir src
+```
+
+API docs: <http://127.0.0.1:8000/docs>
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | liveness + device |
+| `GET /api/model` | checkpoint, epoch, val BLEU-1, vocab size |
+| `POST /api/caption` | multipart `file` + `decoder`, `beam_width`, `max_length` |
+
+**Frontend — development** (second terminal):
+
+```powershell
+cd web/frontend
+npm run dev
+```
+
+Open <http://localhost:5173> (Vite proxies `/api` to port 8000).
+
+**Frontend — production** (single server):
+
+```powershell
+cd web/frontend; npm run build; cd ../..
+.venv\Scripts\python.exe -m uvicorn web.backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open <http://127.0.0.1:8000> — FastAPI serves the built SPA.
+
+**Configuration**
+
+| Env var | Default |
+|---|---|
+| `IMG_CAP_CONFIG` | `configs/config.yaml` |
+| `IMG_CAP_CHECKPOINT` | `checkpoints/best_Stage2.pt` |
+| `IMG_CAP_DEVICE` | `auto` |
+| `WEB_MAX_UPLOAD_MB` | `10` |
+| `WEB_HOST` / `WEB_PORT` | `127.0.0.1` / `8000` |
+| `WEB_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` |
+
+Or run both processes with `scripts/run_web.ps1`.
+
+> **Note on attention:** the shipped checkpoints produce near-uniform attention
+> (all 49 cells within ~5% of each other), so the 7×7 overlay shows contrast-stretched
+> relative differences rather than a sharply localized gaze. Captions are unaffected.
 
 ## Kaggle
 

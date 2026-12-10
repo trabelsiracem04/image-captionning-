@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Test-only dependencies (Starlette 1.x TestClient uses httpx2)
+pytest>=8
+httpx2>=2.0

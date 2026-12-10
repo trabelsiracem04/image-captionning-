@@ -20,6 +20,16 @@ class CaptionModel(nn.Module):
         logits, weights = self.decoder(features, encoded_captions)
         return logits, weights, features
 
+    def forward_from_features(self, features, encoded_captions):
+        """Teacher-forcing forward on precomputed encoder features.
+
+        Used by the cached-feature training path, where the (frozen) encoder has
+        already run once over the corpus. Equivalent to ``forward`` after
+        ``encode``, but without touching the CNN.
+        """
+        logits, weights = self.decoder(features, encoded_captions)
+        return logits, weights
+
     def encode(self, images):
         return self.encoder.spatial_features(images)
 

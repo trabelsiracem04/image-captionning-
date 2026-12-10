@@ -14,29 +14,12 @@ from PIL import Image
 from src.data.split import load_captions, resolve_data_paths
 from src.data.tokenizer import tokenize
 from src.data.transforms import build_transforms
-from src.data.vocabulary import Vocabulary
 from src.evaluation.metrics import bleu_summary
 from src.inference.beam_search import beam_search
 from src.inference.greedy import greedy_search
-from src.models.caption_model import build_caption_model
-from src.utils.checkpoints import load_checkpoint
+from src.inference.loader import build_inference_model, load_vocab
 from src.utils.config import apply_env_overrides, load_config
 from src.utils.device import get_device
-
-
-def load_vocab(cfg):
-    paths = resolve_data_paths(cfg)
-    train_ids = [
-        line.strip()
-        for line in (paths["splits_dir"] / "train.txt").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    captions = load_captions(paths["captions_file"])
-    tokens = []
-    for iid in train_ids:
-        for caption in captions.get(iid, []):
-            tokens.extend(tokenize(caption))
-    return Vocabulary(tokens, min_freq=getattr(cfg.data, "min_freq", 1))
 
 
 def main():
@@ -56,9 +39,7 @@ def main():
     max_length = args.max_length or getattr(cfg.inference, "max_length", 30)
 
     vocab = load_vocab(cfg)
-    model = build_caption_model(cfg, vocab).to(device)
-    info = load_checkpoint(args.checkpoint, model, device=device)
-    model.eval()
+    model, info = build_inference_model(cfg, vocab, args.checkpoint, device)
     print(f"loaded {args.checkpoint} (epoch={info.get('epoch')})")
 
     transform = build_transforms(cfg.data.image_size, augment=False)

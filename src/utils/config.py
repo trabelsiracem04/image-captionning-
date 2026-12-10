@@ -53,6 +53,8 @@ DEFAULTS = {
         "hidden_dim": 512,
         "attention_dim": 512,
         "dropout": 0.5,
+        "attention_score": "additive",
+        "attention_norm": "none",
     },
     "training": {
         "batch_size": 32,
@@ -62,6 +64,14 @@ DEFAULTS = {
         "grad_clip": 5.0,
         "fine_tune": False,
         "patience": 3,
+        "attention_reg": 0.1,
+        "attention_reg_reduce": "mean",
+        "attention_entropy_weight": 0.05,
+        "attention_entropy_low": 2.5,
+        "attention_entropy_high": 3.2,
+        "attention_gate": False,
+        "attention_gate_max_entropy": 3.0,
+        "attention_gate_min_ratio": 3.0,
     },
     "inference": {"max_length": 30, "beam_size": 3},
 }

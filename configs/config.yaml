@@ -27,6 +27,11 @@ model:
   hidden_dim: 512
   attention_dim: 512
   dropout: 0.5
+  # additive = Bahdanau (paper form, saturates at scale); dot = scaled
+  # dot-product (recommended: no tanh, gradients stay healthy as logits grow).
+  attention_score: additive
+  # layernorm normalizes each image region before scoring (not the context).
+  attention_norm: none
 
 training:
   batch_size: 32
@@ -35,7 +40,20 @@ training:
   lr_cnn: 0.00001
   grad_clip: 5.0
   fine_tune: false
-  attention_reg: 1.0
+  patience: 3
+  # Doubly-stochastic attention reg: averaged over regions (was a raw sum over
+  # 49 regions at weight 1.0, which dominated the cross-entropy).
+  attention_reg: 0.1
+  attention_reg_reduce: mean
+  # Two-sided entropy hinge (nats over 49 regions; ln49 = 3.892). Penalizes both
+  # a flat map (above high) and a degenerate one-hot map (below low).
+  attention_entropy_weight: 0.05
+  attention_entropy_low: 2.5
+  attention_entropy_high: 3.2
+  # When true, "best" requires BLEU to improve AND attention health to pass.
+  attention_gate: false
+  attention_gate_max_entropy: 3.0
+  attention_gate_min_ratio: 3.0
 
 inference:
   max_length: 30

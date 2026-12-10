@@ -12,39 +12,18 @@ from pathlib import Path
 import torch
 from PIL import Image
 
-from src.data.split import load_captions, resolve_data_paths
-from src.data.tokenizer import tokenize
+from src.data.split import resolve_data_paths
 from src.data.transforms import build_transforms
-from src.data.vocabulary import Vocabulary
 from src.evaluation.metrics import bleu_summary
 from src.inference.beam_search import beam_search
 from src.inference.greedy import greedy_search, tokens_to_text
-from src.models.caption_model import build_caption_model
-from src.utils.checkpoints import load_checkpoint
+from src.inference.loader import build_inference_model, load_vocab
 from src.utils.config import apply_env_overrides, load_config
 from src.utils.device import get_device
 
 
-def load_vocab(cfg):
-    paths = resolve_data_paths(cfg)
-    train_ids = [
-        line.strip()
-        for line in (paths["splits_dir"] / "train.txt").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    captions = load_captions(paths["captions_file"])
-    tokens = []
-    for iid in train_ids:
-        for caption in captions.get(iid, []):
-            tokens.extend(tokenize(caption))
-    return Vocabulary(tokens, min_freq=getattr(cfg.data, "min_freq", 1))
-
-
 def build_model(cfg, vocab, checkpoint, device):
-    model = build_caption_model(cfg, vocab).to(device)
-    info = load_checkpoint(checkpoint, model, device=device)
-    model.eval()
-    return model, info
+    return build_inference_model(cfg, vocab, checkpoint, device)
 
 
 def caption_image(model, image_tensor, vocab, device, beam, max_length):

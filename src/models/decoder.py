@@ -18,7 +18,17 @@ class Decoder(nn.Module):
     Inference uses init_hidden_state + step.
     """
 
-    def __init__(self, encoder_dim, embed_dim, hidden_dim, attention_dim, vocab_size, dropout):
+    def __init__(
+        self,
+        encoder_dim,
+        embed_dim,
+        hidden_dim,
+        attention_dim,
+        vocab_size,
+        dropout,
+        attention_score="additive",
+        attention_norm="none",
+    ):
         super().__init__()
         self.encoder_dim = encoder_dim
         self.embed_dim = embed_dim
@@ -31,6 +41,8 @@ class Decoder(nn.Module):
             encoder_dim=encoder_dim,
             decoder_dim=hidden_dim,
             attention_dim=attention_dim,
+            score=attention_score,
+            norm=attention_norm,
         )
 
         self.embedding_bn = nn.BatchNorm1d(embed_dim)
@@ -44,6 +56,18 @@ class Decoder(nn.Module):
         self.init_h = nn.Linear(encoder_dim, hidden_dim)
         self.init_c = nn.Linear(encoder_dim, hidden_dim)
 
+        # Last beta gate value (detached mean over batch), for monitoring only.
+        self.last_beta = None
+
+    def reset_attention(self):
+        """Re-initialize the attention scoring projections.
+
+        Used by the attention-repair run: a checkpoint trained to saturation
+        starts in a regime the new scorer was not trained in, so starting from
+        a fresh Xavier init is safer than inheriting the old weights.
+        """
+        self.attention.reset_parameters()
+
     def init_hidden_state(self, encoder_out):
         mean_features = encoder_out.mean(dim=1)
         return self.init_h(mean_features), self.init_c(mean_features)
@@ -51,6 +75,7 @@ class Decoder(nn.Module):
     def step(self, encoder_out, word_embedding, h, c):
         context, weights = self.attention(encoder_out, h)
         beta = torch.sigmoid(self.f_beta(h))
+        self.last_beta = beta.detach().mean()
         context = beta * context
         lstm_input = torch.cat(
             [self.embedding_bn(word_embedding), self.context_bn(context)], dim=1
@@ -85,4 +110,6 @@ def build_decoder(cfg, vocab) -> Decoder:
         attention_dim=cfg.model.attention_dim,
         vocab_size=len(vocab),
         dropout=cfg.model.dropout,
+        attention_score=getattr(cfg.model, "attention_score", "additive"),
+        attention_norm=getattr(cfg.model, "attention_norm", "none"),
     )

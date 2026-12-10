@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.pytest-tmp/
 .mypy_cache/
 .ipynb_checkpoints/
 
@@ -29,3 +30,9 @@ kaggle.json
 
 # Build artifacts
 dist/
+web/frontend/dist/
+*.tsbuildinfo
+
+# Node
+node_modules/
+.vite/
