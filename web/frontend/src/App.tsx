@@ -54,20 +54,20 @@ export default function App() {
   )
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <div className="min-h-screen bg-gray-950 text-white">
+      <header className="border-b border-gray-700 bg-gray-900">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 className="text-lg font-semibold">Image Captioning</h1>
-            <p className="text-xs text-slate-500">
-              Show, Attend and Tell · ResNet50 + attention LSTM
+            <h1 className="text-2xl font-bold tracking-tight text-white">Image Captioning</h1>
+            <p className="mt-1 text-sm text-gray-300">
+              Show, Attend and Tell <span className="px-1 text-gray-500">/</span> ResNet-50 + attention LSTM
             </p>
           </div>
           <ModelBadge model={model} />
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
         <section className="space-y-4">
           <Dropzone onFile={handleFile} disabled={status === 'captioning'} />
           <ImageStage

@@ -1,4 +1,4 @@
-"""Cache frozen Stage-2 encoder features for a subset of the training split.
+r"""Cache frozen Stage-2 encoder features for a subset of the training split.
 
 Usage (from repo root, inside .venv):
     .venv\Scripts\python.exe scripts\cache_features.py --limit 5000

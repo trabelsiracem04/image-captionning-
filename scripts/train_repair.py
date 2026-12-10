@@ -41,6 +41,7 @@ from src.utils.checkpoints import (
     model_arch_config,
     save_checkpoint,
     checkpoint_paths,
+    load_payload,
 )
 from src.utils.config import load_config
 from src.utils.device import get_device
@@ -120,14 +121,33 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def build_model(cfg, vocab, device):
-    cfg.model.attention_score = "dot"
-    cfg.model.attention_norm = "none"
-    # Build full model (encoder frozen) so validation can run encode();
-    # training will bypass the encoder via forward_from_features().
+def build_model(cfg, vocab, device, checkpoint_path, attention_score, attention_norm):
+    """Build repaired architecture and retain the trained caption decoder.
+
+    Load all compatible parameters from the source checkpoint first. Only the
+    attention scorer is reset because the old scorer was trained in the
+    saturated regime; embeddings, LSTM, output head, batch norms, and encoder
+    remain initialized from the trained checkpoint.
+    """
+    cfg.model.attention_score = attention_score
+    cfg.model.attention_norm = attention_norm
     model = build_caption_model(cfg, vocab).to(device)
-    # Re-initialize the attention projections fresh (dot-product start)
+
+    payload = load_payload(checkpoint_path, device="cpu")
+    incompatible = model.load_state_dict(payload["model_state_dict"], strict=False)
+    allowed_prefix = "decoder.attention."
+    missing = [key for key in incompatible.missing_keys if not key.startswith(allowed_prefix)]
+    unexpected = [key for key in incompatible.unexpected_keys if not key.startswith(allowed_prefix)]
+    if missing or unexpected:
+        raise RuntimeError(
+            "Repair checkpoint mismatch outside attention scorer: "
+            f"missing={missing}, unexpected={unexpected}"
+        )
+
     model.decoder.reset_attention()
+    model.encoder.eval()
+    for parameter in model.encoder.parameters():
+        parameter.requires_grad_(False)
     return model
 
 
@@ -192,8 +212,15 @@ def main(argv=None):
             tokens.extend(tokenize(cap))
     vocab = Vocabulary(tokens, min_freq=1)
 
-    # Build model from scratch (dot-product + re-init)
-    model = build_model(cfg, vocab, device)
+    # Preserve the trained source checkpoint except for a fresh attention scorer.
+    model = build_model(
+        cfg,
+        vocab,
+        device,
+        checkpoint_path=args.checkpoint,
+        attention_score=args.attention_score,
+        attention_norm=args.attention_norm,
+    )
 
     # Dataset from cached features
     dataset = CachedFeatureDataset(args.cache_dir, vocab, captions, max_len=cfg.data.caption_max_len)
@@ -234,20 +261,32 @@ def main(argv=None):
               f"sat {health['saturated']*100:.1f}%  beta {health['beta']:.2f}  "
               f"{'healthy' if healthy else 'UNHEALTHY'}")
 
-        if bleu1 > best_bleu1:
+        improved_overall = bleu1 > best_bleu1
+        if improved_overall:
             best_bleu1 = bleu1
+            save_checkpoint(
+                ckpt_dir / "best_bleu_only.pt",
+                model,
+                optimizer=opt,
+                epoch=epoch,
+                metrics={
+                    "best_bleu1": bleu1,
+                    "stage": 2,
+                    "attention": health,
+                    "attention_score": args.attention_score,
+                    "attention_norm": args.attention_norm,
+                    "attention_gate_passed": healthy,
+                },
+                model_config={
+                    "attention_score": args.attention_score,
+                    "attention_norm": args.attention_norm,
+                },
+            )
 
         if healthy and bleu1 > best_healthy_bleu1:
             best_healthy_bleu1 = bleu1
             best_is_healthy = True
             save_checkpoint(ckpt_dir / "best.pt", model, optimizer=opt, epoch=epoch,
-                            metrics={"best_bleu1": bleu1, "stage": 2,
-                                     "attention": health, "attention_score": args.attention_score,
-                                     "attention_norm": args.attention_norm},
-                            model_config={"attention_score": args.attention_score,
-                                          "attention_norm": args.attention_norm})
-        else:
-            save_checkpoint(ckpt_dir / "best_bleu_only.pt", model, optimizer=opt, epoch=epoch,
                             metrics={"best_bleu1": bleu1, "stage": 2,
                                      "attention": health, "attention_score": args.attention_score,
                                      "attention_norm": args.attention_norm},

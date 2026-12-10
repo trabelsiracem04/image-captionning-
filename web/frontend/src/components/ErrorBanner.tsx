@@ -11,7 +11,7 @@ export function ErrorBanner({ error }: { error: ApiError }) {
   return (
     <div
       role="alert"
-      className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+      className="rounded-xl border-2 border-red-400 bg-red-950 p-4 text-sm text-red-100"
     >
       <p className="font-medium">Could not caption this image</p>
       <p className="mt-1">{MESSAGES[error.code] ?? error.message}</p>

@@ -8,6 +8,12 @@ body,
 
 body {
   margin: 0;
-  background: #f8fafc;
+  background: #030712;
+  color: #f9fafb;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+button,
+input {
+  font: inherit;
 }

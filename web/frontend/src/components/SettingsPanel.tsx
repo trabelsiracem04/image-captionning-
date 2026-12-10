@@ -18,12 +18,12 @@ export function SettingsPanel({
   hasFile,
 }: SettingsPanelProps) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+    <div className="rounded-xl border border-gray-700 bg-gray-900 p-5 shadow-lg shadow-black/20">
+      <h2 className="mb-4 text-sm font-bold uppercase tracking-wider text-white">
         Decoding
       </h2>
 
-      <div className="mb-4 inline-flex rounded-lg bg-slate-100 p-1">
+      <div className="mb-5 inline-flex rounded-lg border border-gray-600 bg-gray-950 p-1">
         {DECODERS.map((decoder) => (
           <button
             key={decoder}
@@ -32,8 +32,8 @@ export function SettingsPanel({
             className={[
               'rounded-md px-3 py-1.5 text-sm font-medium capitalize transition',
               options.decoder === decoder
-                ? 'bg-white text-slate-900 shadow'
-                : 'text-slate-600 hover:text-slate-900',
+                ? 'bg-cyan-300 text-gray-950 shadow'
+                : 'text-gray-200 hover:bg-gray-800 hover:text-white',
             ].join(' ')}
           >
             {decoder}
@@ -43,7 +43,7 @@ export function SettingsPanel({
 
       <label
         className={[
-          'block text-sm text-slate-700',
+          'block text-sm font-medium text-gray-100',
           options.decoder === 'greedy' ? 'opacity-40' : '',
         ].join(' ')}
       >
@@ -59,7 +59,7 @@ export function SettingsPanel({
           value={options.beamWidth}
           disabled={options.decoder === 'greedy' || disabled}
           onChange={(event) => onChange({ ...options, beamWidth: Number(event.target.value) })}
-          className="mt-2 w-full accent-slate-900"
+          className="mt-2 w-full accent-cyan-300"
         />
       </label>
 
@@ -76,7 +76,7 @@ export function SettingsPanel({
           value={options.maxLength}
           disabled={disabled}
           onChange={(event) => onChange({ ...options, maxLength: Number(event.target.value) })}
-          className="mt-2 w-full accent-slate-900"
+          className="mt-2 w-full accent-cyan-300"
         />
       </label>
 
@@ -84,7 +84,7 @@ export function SettingsPanel({
         type="button"
         onClick={onRerun}
         disabled={disabled || !hasFile}
-        className="mt-4 w-full rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-5 w-full rounded-lg border border-cyan-200 bg-cyan-300 px-4 py-2.5 text-sm font-bold text-gray-950 transition hover:bg-cyan-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 disabled:cursor-not-allowed disabled:border-gray-600 disabled:bg-gray-700 disabled:text-gray-400"
       >
         Re-run caption
       </button>

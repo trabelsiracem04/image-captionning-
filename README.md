@@ -30,7 +30,7 @@ The paper introduces two attention variants: **soft** (deterministic) and
 | Optimizer | Adam | **AdamW** | Decoupled weight decay, better generalization |
 | Grad clipping | Not mentioned | **clip_grad_norm at 5.0** | Stabilizes LSTM training |
 | BLEU evaluation | Without brevity penalty | **With brevity penalty** | Standard NLTK implementation |
-| Doubly stochastic λ | Regularization term included | **Not implemented** | Optional, adds complexity |
+| Doubly stochastic λ | Regularization term included | **Implemented** (`attention_reg=0.1`, mean-reduced) | Kept O(1) so the penalty nudges attention without swamping caption loss |
 | Xavier init | Not specified | **Used on attention layers** | Better initialization than default |
 | LR scheduling | None (Adam adaptive only) | **ReduceLROnPlateau** | Monitors val BLEU, reduces on plateau |
 | Early stopping | BLEU (likely BLEU-4) | **BLEU-1** | Faster feedback, simpler to track |
@@ -65,11 +65,10 @@ image_captionning/
 │   │   ├── transforms.py        image preprocessing
 │   │   └── split.py             train/val/test splitting
 │   ├── training/
-│   │   ├── trainer.py           training loop with early stopping
-│   │   ├── losses.py            masked cross-entropy loss
-│   │   ├── validate.py          validation + BLEU evaluation
-│   │   ├── checkpoints.py       save/load/resume
-│   │   └── logging.py           file + console logging
+│   │   ├── trainer.py           training loop, regularization, health-gated checkpoints
+│   │   ├── losses.py            masked CE, doubly-stochastic + entropy-band terms
+│   │   ├── validate.py          validation, BLEU + attention-health metrics
+│   │   └── attention_metrics.py entropy, ratio + max-weight health metrics
 │   ├── inference/
 │   │   ├── loader.py            shared vocab/model/transform loading
 │   │   ├── greedy.py            greedy search decoding
@@ -78,12 +77,17 @@ image_captionning/
 │   │   └── metrics.py           BLEU-1..4 scores
 │   └── utils/
 │       ├── config.py            YAML config + env overrides
+│       ├── checkpoints.py       backward-compatible save/load + model config
+│       ├── logging.py           file + console logging
 │       ├── device.py            GPU/CPU detection
 │       └── seeds.py             reproducibility
-├── tests/                       97 unit tests
+├── tests/                       126 unit tests
 ├── scripts/
 │   ├── smoke_stage1.py          GPU smoke gate
 │   ├── make_kaggle_bundle.py    Kaggle data + code bundles
+│   ├── cache_features.py        cache frozen encoder features
+│   ├── train_repair.py          decoder-only attention repair experiment
+│   ├── attention_report.py      BLEU + attention-health report
 │   └── run_web.ps1              start backend + frontend together
 ├── kaggle/
 │   ├── stage1_training.py       notebook runner
@@ -104,15 +108,46 @@ image_captionning/
 
 ### Attention
 
-Bahdanau additive (soft attention):
+Soft attention distributes probability over the encoder's 49 spatial regions. The
+scorer is selected by `model.attention_score` in `configs/config.yaml`:
 
-```
-e_ti = v^T tanh(W_a a_i + U_a h_{t-1})
-α_ti = softmax(e_ti)
-context = Σ α_ti * a_i
-```
+- `additive` (legacy/default): Bahdanau scoring,
+  `e_ti = v^T tanh(W_a a_i + U_a h_{t-1})`.
+- `dot`: scaled dot-product scoring,
+  `e_ti = (W_q h) · (W_k a_i) / sqrt(d)`, without a saturating `tanh`.
 
-Xavier uniform initialization on all attention layers.
+`model.attention_norm: layernorm` applies LayerNorm to region features before
+they are scored; the context remains a weighted sum of the original features.
+These options are supported in code, but the shipped `best_Stage2.pt` uses
+additive attention without LayerNorm. Changing YAML alone does not convert or
+repair a checkpoint. New checkpoints store `model_config` and `arch_version` so
+the inference loader reconstructs the saved architecture.
+
+### Attention health
+
+`src/training/attention_metrics.py` measures three properties of generated
+attention maps. For a uniform distribution over 49 cells, entropy is `ln 49 =
+3.8918`, the max/min ratio is `1`, and the maximum weight is about `0.0204`.
+The default health gate requires entropy `<= 3.0`, median max/min ratio `>= 3`,
+and mean maximum weight `<= 0.7` (rejecting near-one-hot collapse). Training
+can also apply a two-sided entropy-band penalty and doubly-stochastic
+regularization; the checkpoint health gate is disabled by default.
+
+Measured validation results for the shipped `checkpoints/best_Stage2.pt`:
+
+| BLEU-1 | Entropy | Median ratio | Mean max weight | Saturated tanh units |
+|---:|---:|---:|---:|---:|
+| 0.6144 | 3.8918 | 1.0187 | 0.0206 | 95.66% |
+
+This checkpoint's attention is effectively uniform and fails the health gate.
+A two-epoch LayerNorm repair trial reduced saturation and made the map less flat,
+but scored BLEU-1 0.5936 and still failed the entropy gate; it is experimental
+and is not the checkpoint used by the app. Use `scripts/attention_report.py` to
+measure a checkpoint:
+
+```powershell
+.venv\Scripts\python.exe scripts\attention_report.py --checkpoint checkpoints\best_Stage2.pt --limit 1000
+```
 
 ### Decoder
 
@@ -134,7 +169,10 @@ Xavier uniform initialization on all attention layers.
 | Grad clip | 5.0 |
 | Dropout | 0.5 |
 | Early stopping | patience 3, monitor val BLEU-1 |
-| Checkpoints | `best.pt` (best val BLEU), `last.pt` |
+| Checkpoints | `best.pt` (best val BLEU or gate-qualified best), `last.pt` |
+| Doubly-stochastic attention reg | 0.1, mean-reduced |
+| Entropy-band penalty | weight 0.05, band `[2.5, 3.2]` nats |
+| Attention health gate | Off by default; entropy `<= 3.0`, median ratio `>= 3.0`, mean max weight `<= 0.7` |
 
 ### Two-stage training
 
@@ -221,9 +259,13 @@ Open <http://127.0.0.1:8000> — FastAPI serves the built SPA.
 
 Or run both processes with `scripts/run_web.ps1`.
 
-> **Note on attention:** the shipped checkpoints produce near-uniform attention
-> (all 49 cells within ~5% of each other), so the 7×7 overlay shows contrast-stretched
-> relative differences rather than a sharply localized gaze. Captions are unaffected.
+> **Note on attention:** the shipped `checkpoints/best_Stage2.pt` produces
+> effectively uniform attention (entropy `3.8918`, median max/min ratio `1.0187`,
+> mean maximum weight `0.0206`; uniform over 49 cells is `1/49 ≈ 0.0204`). The
+> 7×7 overlay is contrast-stretched and must not be interpreted as a localized gaze.
+> The checkpoint's validation BLEU-1 is `0.6144`, but that score does not guarantee
+> accurate captions for individual images. `/api/model` reports health metrics when
+> the checkpoint contains them; legacy checkpoints may return `null`.
 
 ## Kaggle
 
@@ -242,7 +284,7 @@ See [`kaggle/README.md`](kaggle/README.md) for full instructions.
 
 ## Verification
 
-- **97/97** unit tests passing (`pytest tests/ -q`)
+- **126/126** unit tests passing (`pytest tests/ -q`)
 - **GPU smoke gate**: 100 images, 2 epochs, loss decreasing, BLEU improving
 
 ## Results
